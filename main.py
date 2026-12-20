@@ -21,18 +21,18 @@ physics = Formula()
 
 earth = pygame.image.load('assets/earth.png').convert_alpha()
 moon_img = pygame.image.load('assets/moon.png').convert_alpha()
+bh_img = pygame.image.load('assets/bh.png').convert_alpha()
 
 # image transform 
 earth = pygame.transform.scale(earth,(350,350))
 moon_img = pygame.transform.scale(moon_img,(150,150))
+bh_img = pygame.transform.scale(bh_img, (300,150))
 
-# image rect
+# if the black hole's centre is not the centre of bh.png, nudge it here (pixels)
+BH_IMG_OFFSET = Vector2(0,0)
 
-earth_rect = earth.get_rect()
-earth_rect.center = (width/2,height/2)
-
-moon_rect = moon_img.get_rect()
-moon_rect.center = (width/4,height/2)
+# if the black hole's centre is not the centre of bh.png, nudge it here (pixels)
+BH_IMG_OFFSET = Vector2(0,0)
 
 # ----scientific var----
 moon_mass = 10
@@ -45,60 +45,60 @@ black_hole_radius = 40
 moon_start = Vector2(width / 4, height / 2)
 bh_start = Vector2(4 * width / 5, height / 2)
 
-angle = 1
-
-# center of rotation
-
-earth_center = (width/2,height/2)
-moon_center = (width/4,height/2)
-
-black_hole_rect = (4*width/5,height/2)
 touch_dist = moon_radius + black_hole_radius
 
-# launch speed relative to the circular-orbit speed
-speed_factor = 0.8
-SPEED_STEP = 0.05
-SPEED_MIN, SPEED_MAX = 0.1,0.6
+#--- SLING SETTINGS ---
+MAX_PULL = 150   # furthest you can drag the moon back 
+MIN_PULL = 8    # shorter pulls are treated as "cancelled"
+POWER = 1.5
+GRAB_RADIUS = moon_radius
+
+PREVIEW_STEPS = 1200
+PREVIEW_H = 0.006
+PREVIEW_EVERY = 12
 
 angle = 0   # moon spin
 
-def reset(factor):
-    """Create the starting state: both bodies get a velocity so they orbit their shared centre of mass instead of falling straight together."""
-    moon_pos = Vector2(width / 4,height /2)
-    bh_pos = Vector2(4 * width/5, height / 2)
+def reset():
+    """Moon waits at its start spot, nothing is moving until you launch it."""
+    return Vector2(moon_start), Vector2(bh_start), Vector2(0,0), Vector2(0,0), False, []
 
-    r = physics.distance(moon_pos, bh_pos)
-    v_circ = math.sqrt(physics.G * (moon_mass + black_hole_mass) / r)
-    v_rel = v_circ * factor
-    # split the speed by mass so total momentum is zero (centre of mass stays put)
-    total = moon_mass + black_hole_mass
-    moon_vel = Vector2(0, 0)
-    bh_vel = Vector2(0, v_rel * moon_mass / total)
-    return moon_pos, bh_pos, moon_vel, bh_vel
+def pull_position(mouse):
+    """Where the moon sits while being dragged (limited to MAX_PULL from the anchor)."""
+    pull = Vector2(mouse) - moon_start
+    if pull.length() > MAX_PULL:
+        pull.scale_to_length(MAX_PULL)
+    return moon_start + pull
 
-def predict(speed_factor):
-    r0 = physics.distance(moon_start, bh_start)
-    k = speed_factor ** 2
+def launch_velocity(drag_pos):
+    """"Pull back -> fly the opposite way, faster the further you pull."""
+    return (moon_start - drag_pos) * POWER
 
-    if k >= 2:
-        return "ESCAPE: fast enough to leave for good", (255,255,120)
-    if abs(speed_factor - 1.0) < 1e-9:
-        return "CIRCULAR ORBIT", (170,255,170)
-    if k > 1:
-        return "ELLIPITICAL ORBIT: swings outward", (170,255,170)
+def simulate(moon_vel0):
+    """Run the same physics ahead of time on copies, for the dotted preview.
+    returns (list of dots, hit point or None)."""
+    mp = Vector2(moon_start)
+    bp = Vector2(bh_start)
+    mv = Vector2(moon_vel0)
+    bv = -mv * moon_mass / black_hole_mass
+    dots = []
+    for i in range(PREVIEW_STEPS):
+        f = physics.attraction(mp, bp, moon_mass, black_hole_mass)
+        mv += (f / moon_mass) * PREVIEW_H
+        bv -= (f / black_hole_mass) * PREVIEW_H
+        mp += mv * PREVIEW_H
+        bp += bv * PREVIEW_H
+        if physics.distance(mp, bp) < touch_dist:
+            return dots, Vector2(mp)
+        if 1 % PREVIEW_EVERY == 0:
+            dots.append((int(mp.x), int(mp.y)))
+    return dots, None
 
-    # too slow: this is the far point, so find the near point
-    closest = r0 * k / (2 - k)
-    if closest < touch_dist:
-        return "COLLISION: falls in and hits the black hole", (255,255,255)
-    return "ELLIPITICAL ORBIT: swings inward", (170,255,170)
+moon_pos, bh_pos, moon_vel, bh_vel, collided, trail = reset()
+launched = False
+dragging = False
+drag_pos = Vector2
 
-def restart():
-    state = reset(speed_factor)
-    return (*state, False, [])
-
-
-moon_pos, bh_pos, moon_vel, bh_vel,collided,trail = restart()
 collided = False
 trail = []
 
@@ -117,14 +117,55 @@ while running:
             if event.key == pygame.K_q:
                 running = False
             if event.key == pygame.K_r:
-                moon_pos, bh_pos, moon_vel, bh_vel, collided, trail = restart()
-            if event.key in (pygame.K_UP, pygame.K_DOWN):
-                delta = SPEED_STEP if event.key == pygame.K_UP else - SPEED_STEP
-                speed_factor = round(min(SPEED_MAX, max(SPEED_MIN,speed_factor + delta)), 2)
-                moon_pos, bh_pos, moon_vel, collided, trail = restart()
+                moon_pos, bh_pos, moon_vel, bh_vel, collided, trail = reset()
+                launched = Falsedragging = False
 
-    # ----physics----
-    if not collided:
+        # ---- grab the moon ----
+        if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+            if not launched and Vector2(event.pos).distance_to(moon_pos) <= GRAB_RADIUS:
+                dragging = True
+                drag_pos = pull_position(event.pos)
+
+        # ---- follow the mouse ----
+        if event.type == pygame.MOUSEMOTION and dragging:
+            drag_pos = pull_position(event.pos)
+
+        # ---- release = launch ----
+        if event.type == pygame.MOUSEBUTTONUP and event.button == 1 and dragging:
+            dragging = False
+            drag_pos = pull_position(event.pos)
+            if (moon_start - drag_pos).length() >= MIN_PULL:
+                moon_vel = launch_velocity(drag_pos)
+                bh_vel = -moon_vel * moon_mass / black_hole_mass # centre of stays put
+                launched = True
+
+            # if event.key in (pygame.K_UP, pygame.K_DOWN):
+            #     delta = SPEED_STEP if event.key == pygame.K_UP else - SPEED_STEP
+            #     speed_factor = round(min(SPEED_MAX, max(SPEED_MIN,speed_factor + delta)), 2)
+            #     moon_pos, bh_pos, moon_vel,bh_vel, collided, trail = restart()
+
+        # ---- grab the moon ----
+        if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+            if not launched and Vector2(event.pos).distance_to(moon_pos) <= GRAB_RADIUS:
+                dragging = True
+                drag_pos = pull_position(event.pos)
+
+        # ---- follow the mouse ----
+        if event.type == pygame.MOUSEMOTION and dragging:
+            drag_pos = pull_position(event.pos)
+
+        # ---- release = launch ----
+        if event.type == pygame.MOUSEBUTTONUP and event.button == 1 and dragging:
+            dragging = False
+            drag_pos = pull_position(event.pos)
+            if (moon_start - drag_pos).length() >= MIN_PULL:
+                moon_vel = launch_velocity(drag_pos)
+                bh_vel = -moon_vel * moon_mass / black_hole_mass  # center of mass stays put
+                launched = True
+
+    # ---- physics (only after launched) ----
+
+    if launched and not collided:
         steps = 8
         h = dt / steps
         for _ in range(steps):
@@ -137,7 +178,7 @@ while running:
             moon_pos += moon_vel * h
             bh_pos += bh_vel * h
 
-            if physics.distance(moon_pos, bh_pos) < moon_radius + black_hole_radius:
+            if physics.distance(moon_pos, bh_pos) < touch_dist:
                 collided = True
                 break
 
@@ -148,30 +189,61 @@ while running:
     screen.fill(bgcolor)
 
     if len(trail) > 1:
-        pygame.draw.lines(screen, (255,200,170), False,trail,2)
+        pygame.draw.lines(screen, (255,200,170), False, trail, 2)
 
-    
+    # black hole image, centred on its real position
+    bh_centre = bh_pos + BH_IMG_OFFSET
+    screen.blit(bh_img, bh_img.get_rect(center=(int(bh_centre.x), int(bh_centre.y))))
 
     # rotating earth
     # earth_rotated = pygame.transform.rotate(earth, angle)
+
+
+    # sling band + dotted preview while aimming
+    preview_text, preview_colour = None, (255,255,255)
+    draw_at = moon_pos
+    if dragging:
+        vel = launch_velocity(drag_pos)
+        dots, hit = simulate(vel)
+
+        for d in dots:
+            pygame.draw.circle(screen, (255,255,255), d, 3)
+            if hit is not None:
+                hx, hy = int(hit.x), int(hit.y)
+                pygame.draw.line(screen, (255,255,120), (hx-8,hy-8), (hx+8,hy+8), 3)
+                pygame.draw.line(screen, (255,255,120), (hx-8,hy+8), (hx+8,hy-8), 3)
+                preview_text, preview_colour = "Preview: hits the black hole", (255,255,120)
+            else:
+                preview_text, preview_colour = "Preview: no collision (next ~7 s)", (170,255,170)
+
+            pygame.draw.line(screen, (60,30,20),  (int(moon_start.x), int(moon_start.y)), (int(drag_pos.x),  int(drag_pos.y)), 4)
+            pygame.draw.circle(screen, (60,30,20), (int(moon_start.x), int(moon_start.y)), 6)
+            draw_at = drag_pos
+        else:
+            draw_at = moon_pos
+
+    # spinning moon
+
     moon_rotated = pygame.transform.rotate(moon_img, angle)
+    screen.blit(moon_rotated, moon_rotated.get_rect(center=(int(draw_at.x), int(draw_at.y))))
 
-    # screen.blit(earth_rotated, earth_rotated_rect)
-    screen.blit(moon_img, moon_img.get_rect(center=moon_pos))
-
-    pygame.draw.circle(screen,(0,0,0),black_hole_rect,40)
-    # pygame.draw.line(screen,(0,0,0),moon_pos,bh_pos,width=2)
-
-    # ----HID----
-    radius = physics.distance(moon_center,black_hole_rect)
-    # radius = radius/100
+    # ----HUD----
+    radius = physics.distance(moon_pos,bh_pos)
     force = physics.gravitation(moon_mass,black_hole_mass,max(radius, 1.0))
   
     info = font.render(f"distance: {radius:.0f}   force: {force:.1f}  [R] reset  [Q] quit",True,(255,255,255))
     screen.blit(info,(10,10))
 
-    text, colour = predict(speed_factor)
-    pred = font.render(f"Prediction: {text}", True, colour)
+    if dragging:
+        pull_len = (moon_start - drag_pos).length()
+        speed = launch_velocity(drag_pos).length()
+        s = font.render(f"pull: {pull_len:.0f}/{MAX_PULL}   launch speed: {speed:.0f}", True, (255,255,255))
+        screen.blit(s, (10,38))
+        p = font.render(preview_text, True, preview_colour)
+        screen.blit(p,(10,66))
+    elif not launched:
+        hint = font.render("Drag the moon back with the mouse, release to launch", True, (255,255,255))
+        screen.blit(hint, hint.get_rect(center=(width/2,height-30)))
 
     if collided:
         msg = font.render("Collision! Press R to restart", True, (255,255,255))
