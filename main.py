@@ -41,6 +41,10 @@ black_hole_mass = 200
 moon_radius = 75
 black_hole_radius = 40
 
+# starting positions
+moon_start = Vector2(width / 4, height / 2)
+bh_start = Vector2(4 * width / 5, height / 2)
+
 angle = 1
 
 # center of rotation
@@ -49,23 +53,52 @@ earth_center = (width/2,height/2)
 moon_center = (width/4,height/2)
 
 black_hole_rect = (4*width/5,height/2)
+touch_dist = moon_radius + black_hole_radius
 
+# launch speed relative to the circular-orbit speed
+speed_factor = 0.8
+SPEED_STEP = 0.05
+SPEED_MIN, SPEED_MAX = 0.1,0.6
 
-def reset():
+angle = 0   # moon spin
+
+def reset(factor):
     """Create the starting state: both bodies get a velocity so they orbit their shared centre of mass instead of falling straight together."""
     moon_pos = Vector2(width / 4,height /2)
     bh_pos = Vector2(4 * width/5, height / 2)
 
     r = physics.distance(moon_pos, bh_pos)
-    v_rel = math.sqrt(physics.G * (moon_mass + black_hole_mass) / r) # circular orbital speed
-
+    v_circ = math.sqrt(physics.G * (moon_mass + black_hole_mass) / r)
+    v_rel = v_circ * factor
     # split the speed by mass so total momentum is zero (centre of mass stays put)
     total = moon_mass + black_hole_mass
-    moon_vel = Vector2(0, -v_rel * black_hole_mass / total)
+    moon_vel = Vector2(0, 0)
     bh_vel = Vector2(0, v_rel * moon_mass / total)
     return moon_pos, bh_pos, moon_vel, bh_vel
 
-moon_pos, bh_pos, moon_vel, bh_vel = reset()
+def predict(speed_factor):
+    r0 = physics.distance(moon_start, bh_start)
+    k = speed_factor ** 2
+
+    if k >= 2:
+        return "ESCAPE: fast enough to leave for good", (255,255,120)
+    if abs(speed_factor - 1.0) < 1e-9:
+        return "CIRCULAR ORBIT", (170,255,170)
+    if k > 1:
+        return "ELLIPITICAL ORBIT: swings outward", (170,255,170)
+
+    # too slow: this is the far point, so find the near point
+    closest = r0 * k / (2 - k)
+    if closest < touch_dist:
+        return "COLLISION: falls in and hits the black hole", (255,255,255)
+    return "ELLIPITICAL ORBIT: swings inward", (170,255,170)
+
+def restart():
+    state = reset(speed_factor)
+    return (*state, False, [])
+
+
+moon_pos, bh_pos, moon_vel, bh_vel,collided,trail = restart()
 collided = False
 trail = []
 
@@ -84,9 +117,11 @@ while running:
             if event.key == pygame.K_q:
                 running = False
             if event.key == pygame.K_r:
-                moon_pos, bh_pos, moon_vel, bh_vel = reset()
-                collided = False
-                trail.clear()
+                moon_pos, bh_pos, moon_vel, bh_vel, collided, trail = restart()
+            if event.key in (pygame.K_UP, pygame.K_DOWN):
+                delta = SPEED_STEP if event.key == pygame.K_UP else - SPEED_STEP
+                speed_factor = round(min(SPEED_MAX, max(SPEED_MIN,speed_factor + delta)), 2)
+                moon_pos, bh_pos, moon_vel, collided, trail = restart()
 
     # ----physics----
     if not collided:
@@ -108,6 +143,7 @@ while running:
 
         trail.append((int(moon_pos.x), int(moon_pos.y)))
         trail = trail[-300:]
+        angle = (angle + 1) % 360
 
     screen.fill(bgcolor)
 
@@ -120,27 +156,22 @@ while running:
     # earth_rotated = pygame.transform.rotate(earth, angle)
     moon_rotated = pygame.transform.rotate(moon_img, angle)
 
-    # earth_rotated_rect = earth_rotated.get_rect(center=earth_center)
-    moon_rotated_rect = moon_rotated.get_rect(center=moon_center)
-
     # screen.blit(earth_rotated, earth_rotated_rect)
     screen.blit(moon_img, moon_img.get_rect(center=moon_pos))
 
     pygame.draw.circle(screen,(0,0,0),black_hole_rect,40)
-    pygame.draw.line(screen,(0,0,0),moon_pos,bh_pos,width=2)
+    # pygame.draw.line(screen,(0,0,0),moon_pos,bh_pos,width=2)
 
-    angle += 1
-
-    # ----test----
+    # ----HID----
     radius = physics.distance(moon_center,black_hole_rect)
     # radius = radius/100
-    force = physics.gravitation(moon_mass,black_hole_mass,radius)
-
-    print(f"The radius is: {radius}")
-    print(f"Exerted force by 2 masses: {force}")
-
+    force = physics.gravitation(moon_mass,black_hole_mass,max(radius, 1.0))
+  
     info = font.render(f"distance: {radius:.0f}   force: {force:.1f}  [R] reset  [Q] quit",True,(255,255,255))
     screen.blit(info,(10,10))
+
+    text, colour = predict(speed_factor)
+    pred = font.render(f"Prediction: {text}", True, colour)
 
     if collided:
         msg = font.render("Collision! Press R to restart", True, (255,255,255))
