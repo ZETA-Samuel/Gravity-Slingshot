@@ -2,6 +2,24 @@
 
 A Pygame game where you launch a moon using gravity from Earth, Jupiter, or a black hole. Pull back the moon, aim for the target ring, and hold it inside the ring to complete each level.
 
+## Proof of the game running:
+
+![Earth PNG](proof/earth.png)
+![Jupiter PNG](proof/jupiter.png)
+
+## Why I made this game?
+This week's topic was astronomy and since I am a huge astrophysics fan I decided to merge the gravitational pull of heavenly bodies with angry birds mechanics.
+You can easily run this game in your computer locally by following the guide provided down below.
+
+## Download and Play the Browser Version
+
+1. Open the [GitHub Releases page](https://github.com/ZETA-Samuel/Gravity-Slingshot/releases).
+2. Select the latest release and download **Gravity-Slingshot-Web.zip** from its **Assets** section.
+3. Extract the ZIP file to a folder on your computer.
+4. Open `index.html` from the extracted folder in a modern web browser. Keep the `assets` folder beside `index.html` so the game images load correctly.
+
+No Python installation or dependencies are needed for the browser version. Drag the moon to aim and release to launch; press **R** to reset or **N** to advance after winning a level.
+
 ## Requirements
 
 - Windows, macOS, or Linux
@@ -68,3 +86,6 @@ The moon is launched from the left side of the screen. Enter the target ring and
 - If `pygame` is reported as missing, activate the virtual environment and run `python -m pip install pygame` again.
 - If `python` is not recognized, install Python and enable **Add Python to PATH** during installation, or open the project using a Python-enabled terminal.
 - Run `python main.py` from the folder that contains `main.py` and `assets`.
+
+
+## Made by: Sargam Subedi
