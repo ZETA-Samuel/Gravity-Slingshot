@@ -29,7 +29,7 @@ No Python installation or dependencies are needed for the browser version. Drag 
 ## Download the Project
 
 ```powershell
-git clone <repository-url>
+git clone https://github.com/ZETA-Samuel/Gravity-Slingshot.git
 cd Gravity-Slingshot
 ```
 
