@@ -7,7 +7,7 @@ The game has been updated and now rather than downloading and building the game,
 Previously, my publish failed as uploading dynamic HTML in github.io is much harder than I anticipated. Alternatively, I chose itch.io to publish my game and it works flawlessly.
 
 ## DEMO
-DEMO url: 
+DEMO url: https://zeta-samuel.itch.io/gravity-slingshot
 
 ## Proof of the game running:
 
@@ -16,7 +16,6 @@ DEMO url:
 
 ## Why I made this game?
 This week's topic was astronomy and since I am a huge astrophysics fan I decided to merge the gravitational pull of heavenly bodies with angry birds mechanics.
-You can easily run this game in your computer locally by following the guide provided down below.
 
 
 ## Controls
